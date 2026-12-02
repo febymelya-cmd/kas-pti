@@ -1,0 +1,93 @@
+# VPS Traefik multi-peserta — slug: feby, domain: kece.in
+# Aturan wajib: TIDAK ada `ports:`, TIDAK ada `container_name:`, TIDAK ada `privileged`,
+# TIDAK ada `network_mode: host`, TIDAK ada bind mount ke `/` atau `/var/run/docker.sock`.
+# Semua secret lewat `.env` di VPS (lihat `.env.example`). JANGAN setel `COOKIE_DOMAIN=.kece.in`.
+name: feby
+
+services:
+  # ---- Admin CMS + Web: kas-pti tidak punya CMS terpisah; `cms` memakai image frontend yang sama,
+  # hanya dirouting ke domain `cms-feby.kece.in`. Ganti `build` bila CMS app terpisah ditambahkan. ----
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-https://api-feby.kece.in}
+    restart: unless-stopped
+    networks:
+      - default
+      - traefik
+    depends_on:
+      - api
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - 'traefik.http.routers.feby-web.rule=Host(`web-feby.kece.in`)'
+      - "traefik.http.routers.feby-web.entrypoints=websecure"
+      - "traefik.http.routers.feby-web.tls.certresolver=letsencrypt"
+      - "traefik.http.services.feby-web.loadbalancer.server.port=8080"
+
+  cms:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-https://api-feby.kece.in}
+    restart: unless-stopped
+    networks:
+      - default
+      - traefik
+    depends_on:
+      - api
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - 'traefik.http.routers.feby-cms.rule=Host(`cms-feby.kece.in`)'
+      - "traefik.http.routers.feby-cms.entrypoints=websecure"
+      - "traefik.http.routers.feby-cms.tls.certresolver=letsencrypt"
+      - "traefik.http.services.feby-cms.loadbalancer.server.port=8080"
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-kas_user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kas_pti}
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://web-feby.kece.in,https://cms-feby.kece.in}
+      WA_PROVIDER: ${WA_PROVIDER:-}
+      WA_API_KEY: ${WA_API_KEY:-}
+      WA_SENDER: ${WA_SENDER:-}
+      CASHIER_PHONE: ${CASHIER_PHONE:-}
+    networks:
+      - default
+      - traefik
+    depends_on:
+      - db
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - 'traefik.http.routers.feby-api.rule=Host(`api-feby.kece.in`)'
+      - "traefik.http.routers.feby-api.entrypoints=websecure"
+      - "traefik.http.routers.feby-api.tls.certresolver=letsencrypt"
+      - "traefik.http.services.feby-api.loadbalancer.server.port=4000"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kas_pti}
+      POSTGRES_USER: ${POSTGRES_USER:-kas_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - default
+
+networks:
+  traefik:
+    external: true
+    name: traefik
+
+volumes:
+  pgdata:
