@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint, test, build & container checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Backend — install (deterministic)
+        working-directory: backend
+        run: npm ci
+
+      - name: Backend — lint (if available)
+        working-directory: backend
+        run: npm run --if-present lint
+
+      - name: Backend — typecheck (if available)
+        working-directory: backend
+        run: npm run --if-present typecheck
+
+      - name: Backend — test
+        working-directory: backend
+        run: npm test
+
+      - name: Backend — build (if available)
+        working-directory: backend
+        run: npm run --if-present build
+
+      - name: Frontend — install (deterministic)
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend — lint (if available)
+        working-directory: frontend
+        run: npm run --if-present lint
+
+      - name: Frontend — typecheck (if available)
+        working-directory: frontend
+        run: npm run --if-present typecheck
+
+      - name: Frontend — test
+        working-directory: frontend
+        run: npm test
+
+      - name: Frontend — build
+        working-directory: frontend
+        run: npm run build
+
+      - name: docker compose config (dummy, non-secret env)
+        env:
+          POSTGRES_PASSWORD: dummy-postgres-password
+          JWT_SECRET: dummy-jwt-secret
+        run: docker compose config --quiet
+
+      - name: Compose guardrails
+        run: bash .github/scripts/check-compose-guardrails.sh docker-compose.yml
